@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Екатеринбург GF Map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+  #map { height: 100vh; width: 100%; }
+
+  .leaflet-popup-content-wrapper { border-radius: 12px !important; padding: 0 !important; overflow: hidden; }
+  .leaflet-popup-content { margin: 0 !important; width: min(360px, calc(100vw - 60px)) !important; }
+
+  .popup-body { padding: 12px 14px 14px; }
+  .popup-name { font-weight: 700; font-size: 15px; line-height: 1.3; }
+  .popup-sub { font-weight: 400; font-size: 13px; color: #666; }
+  .popup-type { color: #888; font-size: 12px; margin-top: 2px; }
+  .popup-info { font-size: 13px; margin-top: 6px; line-height: 1.5; }
+  .popup-hours { color: #059669; font-size: 12px; margin-top: 4px; }
+  .popup-warn { color: #dc2626; font-size: 12px; margin-top: 4px; }
+  .popup-addr { color: #999; font-size: 11px; margin-top: 4px; cursor: pointer; }
+  .popup-phone { color: #7c3aed; font-size: 12px; margin-top: 3px; }
+
+  .popup-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #eee; }
+  .popup-btn { display: inline-block; padding: 7px 12px; border-radius: 7px; font-size: 12px; font-weight: 600; text-decoration: none; transition: background 0.15s; }
+  .popup-btn-primary { background: #4285F4; color: white; flex: 1 1 100%; text-align: center; padding: 9px 12px; font-size: 13px; }
+  .popup-btn-primary:hover { background: #3367d6; }
+  .popup-btn-secondary { background: #f0f4f8; color: #1f2937; flex: 1 1 auto; text-align: center; }
+  .popup-btn-secondary:hover { background: #e2e8f0; }
+
+  .legend { background: white; padding: 10px 14px; border-radius: 10px; box-shadow: 0 2px 12px rgba(0,0,0,0.15); font-size: 13px; max-height: 65vh; overflow-y: auto; }
+  .legend-title { font-weight: 700; font-size: 15px; margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between; }
+  .legend-toggle { display: none; background: none; border: none; font-size: 18px; cursor: pointer; padding: 0 4px; }
+  .legend-body.collapsed { display: none; }
+  .filter-btn { cursor: pointer; padding: 4px 0; display: flex; align-items: center; gap: 6px; transition: opacity 0.15s; }
+  .filter-btn:hover { opacity: 0.7; }
+  .filter-btn.off { opacity: 0.35; text-decoration: line-through; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+
+  @media (max-width: 600px) {
+    .legend { max-height: 50vh; padding: 8px 10px; font-size: 12px; max-width: 220px; }
+    .legend-toggle { display: inline-block; }
+    .filter-btn { padding: 6px 0; min-height: 32px; }
+    .dot { width: 12px; height: 12px; }
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<script>
+const map = L.map('map').setView([56.8389, 60.6057], 13);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap', maxZoom: 19 }).addTo(map);
+
+const C = {
+  gf_ded:  '#16a34a',
+  gf_opt:  '#3b82f6',
+  gf_risk: '#f97316',
+  gf_shop: '#8b5cf6',
+};
+const CAT = {
+  gf_ded:  { n: '🏆 100% Dedicated GF', e: '🏆' },
+  gf_opt:  { n: '🍽️ GF-опции (верифицированы)', e: '🍽️' },
+  gf_risk: { n: '⚠️ RISKY — уточнять', e: '⚠️' },
+  gf_shop: { n: '🛒 Магазины GF-продуктов', e: '🛒' },
+};
+
+const layers = {};
+Object.keys(CAT).forEach(k => { layers[k] = L.layerGroup().addTo(map); });
+
+function mkIcon(color, emoji) {
+  const s = 32, fs = 16;
+  return L.divIcon({
+    className: '',
+    html: `<div style="width:${s}px;height:${s}px;background:${color};border:2.5px solid white;border-radius:50%;box-shadow:0 2px 6px rgba(0,0,0,0.3);display:flex;align-items:center;justify-content:center;font-size:${fs}px;line-height:1;">${emoji}</div>`,
+    iconSize: [s,s], iconAnchor: [s/2,s/2], popupAnchor: [0,-s/2-2]
+  });
+}
+
+function add(cat, lat, lng, name, sub, type, info, hours, warn, addr, phone, mapsQ) {
+  const ic = mkIcon(C[cat], CAT[cat].e);
+  const marker = L.marker([lat, lng], {icon: ic}).addTo(layers[cat]);
+  marker.on('click', function() {
+    let html = `<div class="popup-body">`;
+    html += `<div class="popup-name">${CAT[cat].e} ${name}</div>`;
+    if (sub) html += `<div class="popup-sub">${sub}</div>`;
+    html += `<div class="popup-type">${type}</div>`;
+    if (info) html += `<div class="popup-info">${info}</div>`;
+    if (hours) html += `<div class="popup-hours">🕐 ${hours}</div>`;
+    if (warn) html += `<div class="popup-warn">⚠️ ${warn}</div>`;
+    if (phone) html += `<div class="popup-phone">📞 <a href="tel:${phone}" style="color:#7c3aed;text-decoration:none">${phone}</a></div>`;
+    if (addr) html += `<div class="popup-addr" onclick="navigator.clipboard.writeText('${addr}');this.innerHTML='✅ Скопировано!';setTimeout(()=>this.innerHTML='📍 ${addr}',1500)">📍 ${addr}</div>`;
+    html += `<div class="popup-actions">`;
+    const q = encodeURIComponent(mapsQ || (name + ' Екатеринбург'));
+    html += `<a class="popup-btn popup-btn-primary" href="https://www.google.com/maps/search/${q}" target="_blank">🗺️ Открыть в Google Maps</a>`;
+    if (phone) html += `<a class="popup-btn popup-btn-secondary" href="tel:${phone}">📞 Позвонить</a>`;
+    html += `</div></div>`;
+    marker.bindPopup(html, {maxWidth: 360, minWidth: 300}).openPopup();
+  });
+}
+
+// === DEDICATED GF (🏆) ===
+
+add('gf_ded', 56.8430, 60.6133,
+  'Ну где ты, Варвара?', 'varvaraglutenfree.ru',
+  '🏆 Dedicated GF кафе — вся кухня без глютена',
+  'Основала Екатерина Зуева — дочь с целиакией. 100% безглютеновая кухня, явный anti-CC протокол. Меню: бургеры, пицца, пасты, супы, хлеб, десерты. Доставка Яндекс.Еда. Заморозка навынос (пельмени, полуфабрикаты). ~900₽/чел.',
+  'Пн–Пт 11:00–21:00, Сб 12:00–22:00, Вс 12:00–21:00',
+  'Часы из 3 источников разные — звонить перед визитом',
+  'ул. Мамина-Сибиряка, 52 (1 эт. отеля «Вознесенский»)',
+  '+7 (912) 209-82-86',
+  'Ну где ты Варвара кафе Мамина-Сибиряка 52 Екатеринбург'
+);
+
+add('gf_ded', 56.8313, 60.5972,
+  'ГришАня', 'тортбезглютена.su',
+  '🏆 Dedicated GF — торты и выпечка на заказ',
+  'ИП Рычкова М.А. — мама ребёнка с целиакией + непереносимостью яиц/молока. 100% dedicated производство: «пшеничной муки на производстве никогда нет». Торты, шаньги, булочки, багеты, пироги, сосиски в тесте. 4,8★/20 отзывов.',
+  'Пн–Пт до 21:00; Сб 10:00–12:00 (!); Вс — уточнять',
+  'Только на заказ. Суббота — только 10–12',
+  'ул. Щорса, 15 лит. Б',
+  '+7 (950) 649-90-18',
+  'ГришАня Щорса 15 Екатеринбург торты'
+);
+
+// === GF ОПЦИИ (🍽️) ===
+
+add('gf_opt', 56.8381, 60.6025,
+  'Lo Vegano', 'lovegano.ru',
+  '🍽️ Веган-кафе — всё меню без глютена',
+  'Полностью веганская кухня без глютена, лактозы, рафинированного сахара и дрожжей. Пицца на GF-тесте (4 вкуса), блины с киноа, бургеры, драники, боулы. Яндекс 4,6★/243 отзыва, отзыв янв 2026. Подтверждена на u-mama.ru реальными целиаками.',
+  '12:00–21:30',
+  'Не dedicated кухня — уточнять CC',
+  'ул. Маршала Жукова, 9',
+  '+7 (953) 382-34-56',
+  'Lo Vegano Жукова 9 Екатеринбург'
+);
+
+add('gf_opt', 56.8368, 60.6003,
+  'Просто вегануться', null,
+  '🍽️ Веган-кафе с GF-опциями',
+  'Большинство позиций без глютена: пицца, боулы, тофу-завтраки, роллы. Кухня без рафинада, дрожжей и животных продуктов. GF-хлеб в продаже. HappyCow 5.0★/3, RussPass 2025.',
+  '12:00–22:00',
+  'Не dedicated — уточнять CC',
+  'ул. Вайнера, 68',
+  null,
+  'Просто вегануться Вайнера 68 Екатеринбург'
+);
+
+add('gf_opt', 56.8399, 60.6090,
+  'Люблю и благодарю', 'libcafe.ru',
+  '🍽️ Вегетарианское кафе + экошоп',
+  'Веганское меню с GF-маркировкой. Владельцы те же что у закрывшейся «Рады» (Вайнера 8). HappyCow 4,5★/6. Работает в 2026.',
+  '10:00–21:00',
+  null,
+  'ул. Куйбышева, 55а',
+  null,
+  'Люблю и благодарю Куйбышева 55 Екатеринбург'
+);
+
+add('gf_opt', 56.8492, 60.5882,
+  'Пучок', null,
+  '🍽️ Магазин + кафе здорового питания',
+  'Веганские сыры, йогурты, шаурма в GF-исполнении, чиа-пудинг, кабачковые драники (нутовая мука). Создано нутрициологом. Яндекс 4,7★/31, «Хорошее место 2026».',
+  'до 20:00',
+  null,
+  'Верх-Исетский бул., 18А',
+  null,
+  'Пучок Верх-Исетский бульвар 18 Екатеринбург'
+);
+
+add('gf_opt', 56.8374, 60.6046,
+  'Мы есть', 'delivery.weareekb.ru',
+  '🍽️ Кафе + доставка с GF-позициями',
+  'Кафе осознанного питания в ТРЦ Гринвич. Безглютеновый хлеб Ekabread в меню. GF-фильтр на сайте доставки delivery.weareekb.ru.',
+  '10:00–22:00',
+  'Не dedicated — CC уточнять',
+  'ул. 8 Марта, 46, 2 эт. (ТРЦ Гринвич)',
+  '+7 (343) 346-98-78',
+  'Мы есть кафе Гринвич 8 Марта 46 Екатеринбург'
+);
+
+add('gf_opt', 56.8356, 60.6087,
+  'Зая', null,
+  '🍽️ Кафе — GF-блины в меню',
+  'GF-блины по данным RestoClub. Отдельные позиции без глютена. Уточнять CC перед визитом.',
+  'уточнять',
+  'CC не верифицирован — звонить',
+  'ул. Куйбышева, 21',
+  null,
+  'Зая кафе Куйбышева 21 Екатеринбург'
+);
+
+add('gf_opt', 56.8420, 60.5996,
+  'REDIS', null,
+  '🍽️ Кафе здорового питания',
+  'Безглютеновые сырники в меню. Работает 10+ лет в КД «Тихвинъ». Здоровое питание, завтраки.',
+  '08:00–20:00',
+  'Не dedicated — CC уточнять',
+  'ул. Сакко и Ванцетти, 99 (КД «Тихвинъ», 2 эт.)',
+  null,
+  'REDIS кафе Сакко Ванцетти 99 Екатеринбург'
+);
+
+add('gf_opt', 56.8373, 60.6062,
+  'Кондитория', 'conditoria.ru',
+  '🍽️ Кондитерская — GF-торты на заказ',
+  'Торты без глютена: Джандуйя, Грушевая рапсодия, Эстерхази. Предзаказ 2–3 дня. Смешанное производство — уточнять CC.',
+  'уточнять',
+  'Смешанное производство — уточнять CC',
+  'ул. Хохрякова, 48',
+  '+7 (912) 030-00-08',
+  'Кондитория Хохрякова 48 Екатеринбург'
+);
+
+add('gf_opt', 56.8460, 60.5929,
+  'TortoFF', 'tortoff.net',
+  '🍽️ Кондитерская — GF-торты на заказ',
+  '30+ GF-тортов на рисовой муке вместо пшеничной. Предзаказ 2–3 дня. Смешанное производство — уточнять CC.',
+  'уточнять',
+  'Смешанное производство — уточнять CC',
+  'ул. Суриков, 28',
+  null,
+  'TortoFF Суриков 28 Екатеринбург торты'
+);
+
+// === RISKY (⚠️) ===
+
+add('gf_risk', 56.8376, 60.6046,
+  'BEZMUKI — ЗАКРЫТ', null,
+  '⚠️ ЗАКРЫТ ноябрь 2024',
+  'Полностью закрыт ноябрь 2024. Все 3 точки: Яндекс «Больше не работает». Сайты мертвы. Не посещать.',
+  'ЗАКРЫТ',
+  'ЗАКРЫТ. Все 3 точки закрыты ноябрь 2024',
+  'ул. Сакко и Ванцетти, 61 (последний адрес)',
+  null,
+  'BEZMUKI Екатеринбург'
+);
+
+add('gf_risk', 56.8384, 60.5964,
+  'Ельцин Центр — Pinzeria by Bontempi', null,
+  '⚠️ RISKY — «пониженный глютен» ≠ GF',
+  'Тесто пинцы = пшеница+соя+рис. «Пониженный глютен» — маркетинг, НЕ подходит для целиакии. Отдельные блюда (паста, мясо, рыба) теоретически возможны, но CC высокий.',
+  'уточнять',
+  'Пинца НЕ GF. CC высокий.',
+  'ул. Бориса Ельцина, 3 (Паблик Маркет, 2 эт.)',
+  null,
+  'Pinzeria Bontempi Ельцин Центр Екатеринбург'
+);
+
+add('gf_risk', 56.8359, 60.6045,
+  'Хлеб как хлеб', null,
+  '⚠️ RISKY — GF-хлеб в пшеничной пекарне',
+  'Хлеб из зелёной гречки продаётся, но производство общее с пшеничной пекарней. Высокий CC. Только для «чувствительных», НЕ для целиакии.',
+  'уточнять',
+  'CC неприемлем для целиакии',
+  'ул. Чапаева, 7',
+  null,
+  'Хлеб как хлеб Чапаева 7 Екатеринбург'
+);
+
+// === МАГАЗИНЫ GF (🛒) ===
+
+add('gf_shop', 56.8203, 60.6043,
+  'Атопика', 'atopika.ru',
+  '🛒 Официальный ритейлер Dr. Schär — лучший GF-магазин Екб',
+  'Специализированный магазин GF-продуктов. Официальный ритейлер Dr. Schär. Хлеб, мука, каши, хлебцы, колбасы, печенье сертифицированных GF-брендов + товары для аллергиков. 5,0★/126 на Яндекс.',
+  'Пн–Пт 10:00–19:00, Сб 10:00–17:00, Вс — выходной',
+  null,
+  'ул. 8 Марта, 120Б (м. Чкаловская)',
+  null,
+  'Атопика 8 Марта 120 Екатеринбург'
+);
+
+add('gf_shop', 56.8378, 60.6104,
+  'Гастрономия (GF-отдел)', null,
+  '🛒 Супермаркет с GF-секцией',
+  'GF-секция в супермаркете Покровского пассажа: амарантовое печенье без глютена, кукурузные хлопья, GF соевый соус, кольца без глютена. Работает 09:00–23:00.',
+  '09:00–23:00',
+  null,
+  'ул. Розы Люксембург, 4 (Покровский пассаж)',
+  null,
+  'Гастрономия Покровский пассаж Розы Люксембург Екатеринбург'
+);
+
+add('gf_shop', 56.8444, 60.6080,
+  'FreshBurg', 'freshburg.ru',
+  '🛒 Интернет-магазин + ПВЗ (1000+ GF-товаров)',
+  '1019+ GF-товаров с доставкой и пунктами выдачи. Широкий ассортимент GF-продуктов. Пн–Вс 9:00–21:00.',
+  '09:00–21:00',
+  null,
+  'ул. Мельникова, 40 (ПВЗ)',
+  null,
+  'FreshBurg Мельникова Екатеринбург'
+);
+
+// === ЛЕГЕНДА ===
+const legend = L.control({position: 'topright'});
+legend.onAdd = () => {
+  const div = L.DomUtil.create('div', 'legend');
+  const isMobile = window.innerWidth <= 600;
+  const collapsed = isMobile ? ' collapsed' : '';
+  const arrow = isMobile ? '▶' : '▼';
+  let html = `<div class="legend-title">🇷🇺 Екатеринбург GF <button class="legend-toggle" onclick="toggleLegend()">${arrow}</button></div>`;
+  html += `<div class="legend-body${collapsed}" id="legend-body">`;
+  html += `<div style="font-size:11px;color:#888;margin-bottom:8px">Клик на маркер → детали<br>Адрес: клик → скопировать</div>`;
+  Object.entries(CAT).forEach(([k, v]) => {
+    html += `<div class="filter-btn" id="fb-${k}" onclick="toggle('${k}')"><span class="dot" style="background:${C[k]}"></span>${v.n}</div>`;
+  });
+  const total = Object.values(layers).reduce((s,l) => s + l.getLayers().length, 0);
+  html += `<div style="margin-top:8px;font-size:11px;color:#aaa">${total} мест на карте</div>`;
+  html += `<div style="margin-top:6px;font-size:11px;color:#888;border-top:1px solid #eee;padding-top:6px">⚠️ Всегда звонить перед визитом<br>🏆 = 100% безопасно для целиакии<br>🍽️ = уточнять CC у персонала</div>`;
+  html += `</div>`;
+  div.innerHTML = html;
+  return div;
+};
+legend.addTo(map);
+
+window.toggle = function(k) {
+  const btn = document.getElementById(`fb-${k}`);
+  if (map.hasLayer(layers[k])) { map.removeLayer(layers[k]); btn.classList.add('off'); }
+  else { map.addLayer(layers[k]); btn.classList.remove('off'); }
+};
+
+window.toggleLegend = function() {
+  const body = document.getElementById('legend-body');
+  const btn = document.querySelector('.legend-toggle');
+  body.classList.toggle('collapsed');
+  btn.textContent = body.classList.contains('collapsed') ? '▶' : '▼';
+};
+</script>
+</body>
+</html>
